@@ -1,4 +1,6 @@
 """Build the public board from timestamped, independently sourced evidence."""
+import csv
+import io
 import json
 import math
 import os
@@ -140,6 +142,44 @@ def ratings_api(day):
     if len(ratings) < 300:
         raise ValueError("Incomplete KenPom ratings")
     return ratings, now().isoformat()
+
+
+def torvik_tempos(day):
+    season = int(day[:4]) + int(int(day[5:7]) >= 7)
+    source = f"https://barttorvik.com/{season}_team_results.csv"
+    request = Request(source, headers={"User-Agent": "Docs-Totals-Research/1.0"})
+    with urlopen(request, timeout=12) as response:
+        rows = csv.DictReader(io.TextIOWrapper(response, encoding="utf-8-sig"))
+        ratings = {}
+        for row in rows:
+            key = norm(row["team"])
+            value = float(row["adjt"])
+            if not key or key in ratings or not 40 <= value <= 100:
+                raise ValueError("Invalid or duplicate T-Rank tempo")
+            ratings[key] = value
+    if len(ratings) < 300:
+        raise ValueError("Incomplete T-Rank tempo ratings")
+    return ratings, source, now().isoformat()
+
+
+def torvik_comparison(teams, snapshot):
+    ratings, source, stamp = snapshot
+    team_tempos = []
+    aliases = {"2447": "Nicholls St.", "2443": "New Orleans"}
+    for team in teams:
+        keys = set()
+        for name in (aliases.get(str(team["id"])), REVIEWED.get(str(team["id"])),
+                     team.get("location"), team.get("shortDisplayName"), team.get("displayName")):
+            if name:
+                keys.add(norm(name))
+                keys.add(norm(re.sub(r" State$", " St.", name)))
+        matches = keys & ratings.keys()
+        if len(matches) != 1:
+            return None
+        value = ratings[matches.pop()]
+        team_tempos.append(dict(tempo=value, classification=tempo(value)))
+    return dict(inputs=team_tempos, gap=abs(team_tempos[0]["tempo"] - team_tempos[1]["tempo"]),
+                source=source, retrievedAt=stamp)
 
 
 def projection(game, prepared, api):
@@ -422,6 +462,7 @@ def main(nba=False):
         jobs.update({
             "CBB ratings-based projections": lambda: upstream(f"calculator/daily/{day}.json"),
             "KenPom direct ratings": lambda: ratings_api(day),
+            "Bart Torvik adjusted tempo": lambda: torvik_tempos(day),
         })
     values = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -436,6 +477,7 @@ def main(nba=False):
     prepared["url"] = f"{CBB}/calculator/daily/{day}.json"
     by_id = {str(row["id"]): (row, prepared) for row in prepared.get("matchups", [])} if prepared.get("date") == day else {}
     api = values.get("KenPom direct ratings")
+    torvik = values.get("Bart Torvik adjusted tempo")
     kalshi = values.get("Kalshi", {})
     kambi, errors = values.get("Kambi", ({}, 0))
     if errors:
@@ -473,6 +515,14 @@ def main(nba=False):
             game["markets"] = frozen["markets"]
             game["frozen"] = True
         game["receipt"] = path.exists()
+    if torvik:
+        matched = 0
+        for game in games:
+            comparison = torvik_comparison(game["teams"], torvik)
+            if comparison:
+                game["tempoComparison"] = comparison
+                matched += 1
+        health["Bart Torvik adjusted tempo"] = f"{matched} of {len(games)} matchups matched"
     results_games = {g["id"]: g for g in games}
     pending = defaultdict(set)
     for path in (ARCHIVE / "receipts").glob("*.json"):
