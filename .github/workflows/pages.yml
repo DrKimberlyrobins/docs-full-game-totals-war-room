@@ -45,6 +45,14 @@ jobs:
             echo "::warning::NBA refresh failed. Attempting to preserve the previous NBA board."
             curl -fsSL --max-time 20 'https://drkimberlyrobins.github.io/docs-full-game-totals-war-room/nba/data.json' -o nba-data.json || rm -f nba-data.json
           fi
+      - name: Capture pregame line movement
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: |
+          if test -f /tmp/totals-receipts/line-history.json; then
+            cp /tmp/totals-receipts/line-history.json .
+          fi
+          python line_movement.py
       - name: Preserve immutable pregame receipts and finals
         run: |
           if test -d archive; then
@@ -53,6 +61,10 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git add -f archive
+            if test -f "$GITHUB_WORKSPACE/line-history.json"; then
+              cp "$GITHUB_WORKSPACE/line-history.json" .
+              git add -f line-history.json
+            fi
             if ! git diff --cached --quiet; then
               git commit -m 'Archive pregame totals receipts and results'
               git push origin HEAD:totals-receipts
@@ -61,7 +73,8 @@ jobs:
       - name: Package both leagues
         run: |
           mkdir -p public/nba
-          cp index.html data.json public/
+          cp index.html data.json movement.html public/
+          if test -f line-history.json; then cp line-history.json public/; fi
           cp index.html public/nba/
           if test -f nba-data.json; then cp nba-data.json public/nba/data.json; fi
       - uses: actions/configure-pages@v5

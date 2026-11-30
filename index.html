@@ -24,7 +24,7 @@ summary:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var
 </style>
 </head>
 <body>
-<header><div class="wrap"><div class="league" id="league">MEN’S COLLEGE BASKETBALL</div><h1>Doc’s Full-Game Totals War Room</h1><nav class="league-nav" aria-label="League"><a id="college-link" href="./" aria-current="page">Men’s college</a><a id="nba-link" href="./nba/">NBA</a></nav></div></header>
+<header><div class="wrap"><div class="league" id="league">MEN’S COLLEGE BASKETBALL</div><h1>Doc’s Full-Game Totals War Room</h1><nav class="league-nav" aria-label="League"><a id="college-link" href="./" aria-current="page">Men’s college</a><a id="nba-link" href="./nba/">NBA</a><a id="movement-link" href="./movement.html">Line Movement</a></nav></div></header>
 <main class="wrap">
 <h2>Today’s research board</h2><p id="status" class="status" role="status">Loading today’s slate…</p>
 <div class="controls">
@@ -48,6 +48,7 @@ if (nba) {
   el('college-link').href = '../';
   el('college-link').removeAttribute('aria-current');
   el('nba-link').href = './';
+  el('movement-link').href = '../movement.html';
   el('nba-link').setAttribute('aria-current','page');
   document.title = 'NBA · Doc’s Full-Game Totals War Room';
 }

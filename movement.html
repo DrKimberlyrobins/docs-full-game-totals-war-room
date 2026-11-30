@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Line Movement | Doc’s Full-Game Totals War Room</title>
+<style>
+body{margin:0;background:#fff;color:#102a4c;font:16px system-ui}header{background:#102a4c;color:white;border-bottom:5px solid #e9b85b}main,header div{max-width:1100px;margin:auto;padding:24px}header a{color:white}h1{margin:8px 0}label{display:inline-block;margin:0 12px 16px 0}select{display:block;max-width:85vw;padding:8px;font:inherit}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:10px;border-bottom:1px solid #d8e1ec}th{background:#eef4fb}small{display:block;color:#52627a}p{line-height:1.5}.flag{color:#18734b;font-weight:700}
+</style>
+<header><div><a href="./">Full-Game Totals War Room</a><h1>Line Movement</h1></div></header>
+<main><p id="status" role="status">Loading pregame snapshots…</p>
+<div id="controls" hidden><label>Slate date<select id="day"></select></label><label>Matchup<select id="game"></select></label>
+<p id="signal" class="flag"></p><section><table><thead><tr><th>Market</th><th>Book</th><th>First recorded</th><th>Previous</th><th>Latest</th><th>Latest change</th></tr></thead><tbody id="board"></tbody></table></section></div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const books = {draftkings:'DraftKings', fanduel:'FanDuel', caesars:'Caesars'};
+const time = new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+const signed = n => n > 0 ? '+' + n : String(n);
+let snapshots = [], games = [];
+function options(id, values) {
+  el(id).replaceChildren(...values.map(([value,label]) => new Option(label,value)));
+}
+function selectGames() {
+  const map = new Map();
+  for (const s of snapshots.filter(s => s.day === el('day').value))
+    for (const g of s.games) map.set(g.id,g);
+  games = [...map.values()].sort((a,b) => a.tip.localeCompare(b.tip));
+  options('game',games.map(g => [g.id, time.format(new Date(g.tip)) + ' · ' + g.away + ' at ' + g.home]));
+  render();
+}
+function render() {
+  const game = games.find(g => g.id === el('game').value);
+  const board = el('board');
+  board.replaceChildren();
+  if (!game) return;
+  const intervals = {};
+  for (const [market,side] of [['spreads',game.home],['spreads',game.away],['totals','Over'],['totals','Under']]) {
+    for (const [book,label] of Object.entries(books)) {
+      const readings = snapshots.filter(s => s.day === el('day').value).flatMap(s => {
+        const record = s.games.find(g => g.id === game.id)?.books[book]?.[market];
+        const quote = record?.outcomes[side];
+        return quote ? [{time:s.time, quote}] : [];
+      });
+      if (!readings.length) continue;
+      const last = readings.at(-1), prev = readings.at(-2);
+      const diff = prev ? last.quote[0] - prev.quote[0] : 0;
+      if (prev && diff && (market === 'spreads' ? side === game.home : side === 'Over')) {
+        const window = new Date(last.time) - new Date(prev.time);
+        if (window <= 75 * 60 * 1000) {
+          const key = [market, prev.time, last.time, Math.sign(diff)].join('|');
+          (intervals[key] ??= []).push(label);
+        }
+      }
+      const row = board.insertRow();
+      row.insertCell().textContent = market === 'spreads' ? side + ' spread' : side + ' total';
+      row.insertCell().textContent = label;
+      for (const reading of [readings[0],prev,last]) {
+        const cell = row.insertCell();
+        if (!reading) { cell.textContent = '—'; continue; }
+        const [point,price] = reading.quote;
+        cell.textContent = (market === 'spreads' ? signed(point) : point) + ' (' + signed(price) + ')';
+        const stamp = document.createElement('small');
+        stamp.textContent = time.format(new Date(reading.time));
+        cell.append(stamp);
+      }
+      row.insertCell().textContent = !prev ? 'First reading' : diff ? 'Line ' + signed(Math.round(diff * 100) / 100) : last.quote[1] !== prev.quote[1] ? 'Juice only' : 'No change';
+    }
+  }
+  el('signal').textContent = Object.entries(intervals).filter(([,names]) => names.length > 1).map(([key,names]) => {
+    const [market,start,end,direction] = key.split('|');
+    const movement = market === 'totals' ? (+direction > 0 ? 'total rose' : 'total fell') : (+direction < 0 ? 'spread moved toward ' + game.home : 'spread moved toward ' + game.away);
+    return names.join(', ') + ' · ' + movement + ' between ' + time.format(new Date(start)) + ' and ' + time.format(new Date(end)) + '.';
+  }).join(' ');
+}
+el('day').addEventListener('change',selectGames);
+el('game').addEventListener('change',render);
+fetch('line-history.json',{cache:'no-store'}).then(r => {
+  if (!r.ok) throw Error('No snapshots');
+  return r.json();
+}).then(data => {
+  snapshots = data.snapshots.sort((a,b) => a.time.localeCompare(b.time));
+  const dates = [...new Set(snapshots.filter(s => s.games.length).map(s => s.day))].reverse();
+  if (!dates.length) throw Error('No snapshots');
+  options('day',dates.map(d => [d,d]));
+  el('controls').hidden = false;
+  el('status').textContent = 'Pregame snapshots from The Odds API. Same-direction moves across books show the interval in which they were observed.';
+  selectGames();
+}).catch(() => { el('status').textContent = 'No pregame snapshots have been published yet.'; });
+</script>
+</html>
